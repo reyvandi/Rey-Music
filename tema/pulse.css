@@ -128,6 +128,3 @@ html[data-theme="pulse"].is-playing .p-play { animation: puRing 2.4s ease-out in
 .tp-pulse .tp-pill { position: absolute; left: 10%; right: 10%; bottom: 4%; height: 8%; border-radius: 99px; background: rgba(255, 255, 255, .1); display: flex; justify-content: space-around; align-items: center; }
 .tp-pulse .tp-pill i { width: 9%; aspect-ratio: 1; border-radius: 50%; background: rgba(255, 255, 255, .35); }
 .tp-pulse .tp-pill i:first-child { background: #00E5FF; box-shadow: 0 0 6px #00E5FF; }
-
-/* tombol tukar judul ↔ artis */
-[data-theme="grid"] .swap-btn { border-radius: 0; clip-path: var(--cut-sm); font-family: var(--font-mono); text-transform: uppercase; letter-spacing: .8px; font-size: 11.5px; }
