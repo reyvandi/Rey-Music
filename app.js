@@ -3,7 +3,9 @@
    Tampilan tiap tema ada di folder tema/ (pulse, orbit, grid).
    ========================================================= */
 
+const APP_VERSION = 'v3'; // naikkan setiap update, samakan angkanya dengan sw.js
 /* ---------- 1. ALAT BANTU ---------- */
+
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -1126,7 +1128,7 @@ function pageMenu() {
         <p><i>3</i>Pilih <b>Tambah ke Layar Utama</b>, lalu <b>Tambah</b>.</p>
         <p class="muted sm">Selalu buka dari ikon di home screen supaya lagu tidak terhapus otomatis oleh Safari.</p>
       </section>
-      <p class="foot">MyMusic · lagu tersimpan hanya di HP ini</p>`,
+      <p class="foot">MyMusic ${APP_VERSION} · lagu tersimpan hanya di HP ini</p>`,
     async after() {
       try {
         const est = await navigator.storage?.estimate?.();
