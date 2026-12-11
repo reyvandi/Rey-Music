@@ -219,3 +219,6 @@ html[data-theme="grid"].is-playing .gr-spec i { opacity: .85; animation: grSpec 
 .tp-grid .tp-txt { position: absolute; left: 14%; top: 80%; font: 700 7px 'JetBrains Mono', monospace; color: #B6FF3B; letter-spacing: .5px; }
 .tp-grid .tp-bar { position: absolute; left: 14%; right: 14%; bottom: 7%; height: 2px; background: rgba(182, 255, 59, .2); }
 .tp-grid .tp-bar i { display: block; width: 40%; height: 100%; background: #B6FF3B; box-shadow: 0 0 6px #B6FF3B; }
+
+/* tombol tukar judul ↔ artis */
+[data-theme="grid"] .swap-btn { border-radius: 0; clip-path: var(--cut-sm); font-family: var(--font-mono); text-transform: uppercase; letter-spacing: .8px; font-size: 11.5px; }

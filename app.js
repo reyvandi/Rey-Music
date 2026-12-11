@@ -986,6 +986,7 @@ function renderSelectBar() {
     <button data-act="sel-all">Semua</button>
     <button data-act="sel-queue" ${n ? '' : 'disabled'}>${ICON.addQueue}<span>Antrean</span></button>
     <button data-act="sel-pl" ${n ? '' : 'disabled'}>${ICON.list}<span>Playlist</span></button>
+    <button data-act="sel-swap" ${n ? '' : 'disabled'}>${ICON.swap}<span>Tukar</span></button>
     <button data-act="sel-del" class="danger" ${n ? '' : 'disabled'}>${ICON.trash}<span>Hapus</span></button>`;
 }
 
@@ -1280,6 +1281,7 @@ function songMenu(id, ctx = '') {
       ${s.artist !== UNKNOWN ? act('m-artist', 'mic', 'Lagu lain dari ' + esc(s.artist), `data-id="${id}"`) : ''}
       ${act('m-info', 'info', 'Info lagu', `data-id="${id}"`)}
       ${act('m-edit', 'edit', 'Edit judul, artis, cover', `data-id="${id}"`)}
+      ${s.artist !== UNKNOWN ? act('m-swap', 'swap', 'Tukar judul ↔ artis', `data-id="${id}"`) : ''}
       ${inPl ? act('m-plremove', 'close', 'Hapus dari playlist ini', `data-id="${id}" data-pl="${inPl}"`) : ''}
       ${act('m-delete', 'trash', 'Hapus dari MyMusic', `data-id="${id}"`, 'danger')}
     </div>`);
@@ -1308,6 +1310,7 @@ function editSheet(id) {
     <div class="edit-cover"><div id="editCv">${coverHTML(s, 'edit-cv')}</div>
       <div class="edit-cover-btns"><button class="btn ghost sm" data-act="cover-pick">Ganti cover</button>${s.hasCover ? '<button class="btn ghost sm danger" data-act="cover-del">Hapus cover</button>' : ''}</div></div>
     <label class="field"><span>Judul</span><input id="eTitle" value="${esc(s.title)}"></label>
+    <button class="swap-btn" data-act="edit-swap" type="button">${ICON.swap}<span>Tukar judul ↔ artis</span></button>
     <label class="field"><span>Artis</span><input id="eArtist" value="${esc(s.artist === UNKNOWN ? '' : s.artist)}" placeholder="${UNKNOWN}"></label>
     <label class="field"><span>Album</span><input id="eAlbum" value="${esc(s.album)}" placeholder="Opsional"></label>
     <button class="btn primary wide" data-act="edit-save" data-id="${id}">Simpan</button>`);
@@ -1575,6 +1578,16 @@ document.addEventListener('click', async (e) => {
     case 'cover-pick': $('#coverInput').click(); break;
     case 'cover-del': editCover = 'del'; $('#editCv').innerHTML = coverHTML({ ...songMap.get($('[data-act="edit-save"]').dataset.id), hasCover: false }, 'edit-cv'); break;
     case 'edit-save': saveEdit(id); break;
+    case 'edit-swap': {
+      const t = $('#eTitle'), ar = $('#eArtist');
+      [t.value, ar.value] = [ar.value, t.value];
+      const r = (+el.dataset.r || 90) + 180;
+      el.dataset.r = r;
+      el.querySelector('svg').style.transform = `rotate(${r}deg)`;
+      break;
+    }
+    case 'm-swap': closeSheet(); swapSongs([id]); break;
+    case 'sel-swap': { const ids = [...selected]; selectMode = false; selected.clear(); swapSongs(ids); break; }
     case 'close-sheet': closeSheet(); break;
     case 'queue': queueSheet(); break;
     case 'q-jump': closeSheet(); loadIndex(+el.dataset.qi); break;
@@ -1761,3 +1774,21 @@ async function boot() {
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 }
 document.addEventListener('DOMContentLoaded', boot);
+
+/* ---------- 16. TUKAR JUDUL ↔ ARTIS ---------- */
+ICON.swap = '<svg viewBox="0 0 24 24"><path d="M7 4 3.5 7.5 7 11"/><path d="M3.5 7.5h13"/><path d="m17 13 3.5 3.5L17 20"/><path d="M20.5 16.5h-13"/></svg>';
+async function swapSongs(ids) {
+  let done = 0, skip = 0;
+  for (const id of ids) {
+    const s = songMap.get(id);
+    if (!s) continue;
+    if (s.artist === UNKNOWN || !s.artist.trim()) { skip++; continue; }
+    [s.title, s.artist] = [s.artist, s.title];
+    await DB.put('songs', s);
+    done++;
+  }
+  if (ids.includes(currentId())) { artCache.id = null; updateMediaSession(); }
+  render(); renderMini(); renderPlayer();
+  if (!done) return toast('Artisnya kosong, tidak ada yang ditukar');
+  toast(`${done > 1 ? done + ' lagu: ' : ''}judul & artis ditukar${skip ? ` · ${skip} dilewati` : ''}`);
+}

@@ -497,3 +497,9 @@ html.theme-enter #view > *:nth-child(n+5) { animation-delay: .28s; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
 }
+
+/* ---------- 16. tombol tukar judul ↔ artis ---------- */
+.swap-btn { display: flex; align-items: center; gap: 8px; margin: 12px auto 0; padding: 9px 16px; border-radius: 999px; background: var(--surface); color: var(--a1); font-size: 13px; font-weight: 700; transition: transform .3s var(--spring); }
+.swap-btn:active { transform: scale(.94); }
+.swap-btn svg { width: 18px; height: 18px; transform: rotate(90deg); transition: transform .5s var(--spring); }
+.selbar button { padding: 6px 7px; }

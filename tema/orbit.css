@@ -152,3 +152,6 @@ html.ob-enter[data-theme="orbit"] .nav { animation: obNav .9s var(--spring) both
 .tp-orbit .tp-cap { position: absolute; left: 18%; right: 18%; bottom: 4%; height: 9%; border-radius: 99px; background: rgba(255, 255, 255, .1); display: flex; align-items: center; gap: 6%; padding: 0 3%; }
 .tp-orbit .tp-cap i { width: 42%; height: 72%; border-radius: 99px; background: linear-gradient(135deg, #C084FC, #F472B6); }
 .tp-orbit .tp-cap span { width: 12%; aspect-ratio: 1; border-radius: 50%; background: rgba(255, 255, 255, .3); }
+
+/* tombol tukar judul ↔ artis */
+[data-theme="grid"] .swap-btn { border-radius: 0; clip-path: var(--cut-sm); font-family: var(--font-mono); text-transform: uppercase; letter-spacing: .8px; font-size: 11.5px; }
