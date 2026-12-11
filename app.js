@@ -254,6 +254,7 @@ async function readTags(file) {
         if (id === 'TIT2' || id === 'TT2') t.title = txt();
         else if (id === 'TPE1' || id === 'TP1') t.artist = txt();
         else if (id === 'TALB' || id === 'TAL') t.album = txt();
+        else if (id === 'TXXX') { const [d, v] = readTxxx(data); if (d === 'MYMUSIC') { try { t.mm = JSON.parse(v); } catch {} } }
         else if ((id === 'APIC' || id === 'PIC') && !t.cover) t.cover = readPicture(data, v22);
         p += hl + fs;
       }
@@ -317,25 +318,41 @@ function hslToRgb(h, s, l) {
   return [f(0), f(8), f(4)].map((v) => Math.round(v * 255));
 }
 
-async function importFiles(files) {
-  files = [...files].filter((f) => /\.mp3$/i.test(f.name) || f.type === 'audio/mpeg');
-  if (!files.length) return toast('Pilih file MP3 ya');
-  const known = new Set(songs.map((s) => `${s.fileName}|${s.size}`));
+async function importFiles(input) {
+  const picked = [...input];
+  const items = [], jsons = [];
+  for (const f of picked) {
+    if (/\.zip$/i.test(f.name) || /zip/.test(f.type)) {
+      try {
+        const z = await unzipItems(f);
+        items.push(...z.mp3);
+        jsons.push(...z.json);
+      } catch (e) { console.error(e); toast(`Zip tidak bisa dibaca: ${f.name}`); }
+    } else if (/\.json$/i.test(f.name)) jsons.push({ name: f.name, get: async () => f });
+    else if (/\.mp3$/i.test(f.name) || f.type === 'audio/mpeg') items.push({ name: f.name, size: f.size, get: async () => f });
+  }
+  if (!items.length && !jsons.length) return toast('Pilih file MP3 atau zip cadangan ya');
+  const known = new Map(songs.map((s) => [songKey(s), s.id]));
+  const restore = {};
   let added = 0, skipped = 0;
-  const prog = openProgress(files.length);
-  for (let i = 0; i < files.length; i++) {
-    const f = files[i];
-    prog(i, f.name);
-    const key = `${f.name}|${f.size}`;
-    if (known.has(key)) { skipped++; continue; }
-    known.add(key);
+  const prog = openProgress(items.length || 1);
+  for (let i = 0; i < items.length; i++) {
+    const it = items[i];
+    prog(i, it.name);
+    const fk = `${it.name}|${it.size}`;
+    if (known.has(fk)) { skipped++; continue; }
     try {
-      const [tags, duration] = await Promise.all([readTags(f), readDuration(f)]);
-      const fn = fromFileName(f.name);
+      const f = await it.get();
+      const tags = await readTags(f);
+      const mm = tags.mm;
+      const key = mm?.key || fk;
+      if (known.has(key)) { skipped++; applyMeta(known.get(key), mm, restore); continue; }
+      const duration = await readDuration(f);
+      const fn = fromFileName(it.name);
       const id = uid();
       const title = tags.title || fn.title || 'Tanpa judul';
       const artist = tags.artist || fn.artist || UNKNOWN;
-      const song = { id, title, artist, album: tags.album || '', duration, size: f.size, fileName: f.name, addedAt: Date.now() + i, hasCover: false, hue: hueOf(title + artist) };
+      const song = { id, key, title, artist, album: tags.album || '', duration, size: f.size, fileName: mm?.file || it.name, addedAt: mm?.addedAt || Date.now() + i, hasCover: false, hue: hueOf(title + artist) };
       song.color = hslToRgb(song.hue, 85, 62);
       if (tags.cover) {
         const c = await processCover(tags.cover);
@@ -345,17 +362,25 @@ async function importFiles(files) {
       await DB.put('songs', song);
       songs.push(song);
       songMap.set(id, song);
+      known.set(key, id); known.set(fk, id);
+      applyMeta(id, mm, restore);
       added++;
     } catch (e) {
       console.error(e);
-      toast(`Gagal: ${f.name}`);
+      toast(`Gagal: ${it.name}`);
     }
   }
-  prog(files.length);
+  finishRestore(restore);
+  let restored = false;
+  for (const j of jsons) restored = (await importData(j, known)) || restored;
+  prog(items.length);
+  saveNow();
   closeSheet();
   requestPersist();
-  render();
-  toast(added ? `${added} lagu ditambahkan${skipped ? `, ${skipped} dobel dilewati` : ''}` : `Semua lagu sudah ada (${skipped} dobel)`);
+  render(); renderMini();
+  if (added) toast(`${added} lagu ditambahkan${skipped ? `, ${skipped} dobel dilewati` : ''}`);
+  else if (skipped) toast(`Semua lagu sudah ada (${skipped} dobel)${restored ? ', data dipulihkan' : ''}`);
+  else toast(restored ? 'Data playlist & statistik dipulihkan' : 'Tidak ada lagu baru');
 }
 async function requestPersist() {
   try { if (navigator.storage?.persist && !(await navigator.storage.persisted())) await navigator.storage.persist(); } catch {}
@@ -1086,6 +1111,7 @@ function pageMenu() {
           ${songs.length ? `<button class="btn ghost danger" data-act="wipe">${ICON.trash}<span>Hapus semua</span></button>` : ''}
         </div>
       </section>
+      ${backupCard()}
       <h2 class="sec-title">${ICON.history}<span>Statistik</span></h2>
       <section class="recap-grid">
         <div class="stat"><small>Total waktu dengar</small><b>${fmtHours(allSecs)}</b></div>
@@ -1792,3 +1818,307 @@ async function swapSongs(ids) {
   if (!done) return toast('Artisnya kosong, tidak ada yang ditukar');
   toast(`${done > 1 ? done + ' lagu: ' : ''}judul & artis ditukar${skip ? ` · ${skip} dilewati` : ''}`);
 }
+
+
+/* ---------- 17. EKSPOR & IMPOR (pindah HP / cadangan) ---------- */
+ICON.download = '<svg viewBox="0 0 24 24"><path d="M12 4v11.5M7.5 11 12 15.5l4.5-4.5"/><path d="M4.5 14.5v3A2.5 2.5 0 0 0 7 20h10a2.5 2.5 0 0 0 2.5-2.5v-3"/></svg>';
+ICON.share = '<svg viewBox="0 0 24 24"><path d="M12 15V3.5M8 7.5l4-4 4 4"/><path d="M8 10.5H6.5A1.5 1.5 0 0 0 5 12v7a1.5 1.5 0 0 0 1.5 1.5h11A1.5 1.5 0 0 0 19 19v-7a1.5 1.5 0 0 0-1.5-1.5H16"/></svg>';
+const songKey = (s) => s.key || `${s.fileName}|${s.size}`;
+let EXP = [];
+
+function backupCard() {
+  return `<h2 class="sec-title">${ICON.swap}<span>Pindah HP & cadangan</span></h2>
+    <section class="card backup">
+      <p class="muted sm">Semua lagu dijadikan file zip. Judul, artis, cover, Favorit, playlist, dan statistik ikut tersimpan di dalamnya. Di HP lain, pilih <b>Impor</b> lalu pilih file zip-nya, tidak perlu diekstrak.</p>
+      <div class="btn-row">
+        <button class="btn primary" data-act="export" ${songs.length ? '' : 'disabled'}>${ICON.upload}<span>Ekspor</span></button>
+        <button class="btn ghost" data-act="import">${ICON.download}<span>Impor</span></button>
+      </div>
+    </section>`;
+}
+
+// --- baca data MyMusic dari tag TXXX ---
+function readTxxx(data) {
+  const enc = data[0];
+  let p = 1;
+  if (enc === 1 || enc === 2) {
+    while (p + 1 < data.length && !(data[p] === 0 && data[p + 1] === 0)) p += 2;
+    return [decodeText(data.subarray(1, p), enc), decodeText(data.subarray(p + 2), enc)];
+  }
+  while (p < data.length && data[p] !== 0) p++;
+  return [decodeText(data.subarray(1, p), enc), decodeText(data.subarray(p + 1), enc)];
+}
+function applyMeta(id, mm, restore) {
+  if (!mm || !id) return;
+  if (mm.fav && !S.favs.includes(id)) S.favs.push(id);
+  if (mm.n || mm.last) {
+    const st = (S.stats.songs[id] ||= { n: 0, last: 0 });
+    st.n = Math.max(st.n, mm.n || 0);
+    st.last = Math.max(st.last, mm.last || 0);
+  }
+  (mm.pl || []).forEach((x) => (restore[x.n] ||= []).push({ id, p: x.p }));
+}
+function finishRestore(restore) {
+  for (const [name, list] of Object.entries(restore)) {
+    let p = S.playlists.find((x) => x.name === name);
+    if (!p) { p = { id: uid(), name, songs: [], createdAt: Date.now() }; S.playlists.push(p); }
+    list.sort((a, b) => a.p - b.p).forEach((x) => { if (!p.songs.includes(x.id)) p.songs.push(x.id); });
+  }
+}
+async function importData(item, known) {
+  try {
+    const d = JSON.parse(await (await item.get()).text());
+    if (d.app !== 'MyMusic') return false;
+    const id = (k) => known.get(k);
+    (d.favs || []).map(id).forEach((x) => { if (x && !S.favs.includes(x)) S.favs.push(x); });
+    (d.playlists || []).forEach((pl) => {
+      let p = S.playlists.find((x) => x.name === pl.name);
+      if (!p) { p = { id: uid(), name: pl.name, songs: [], createdAt: pl.createdAt || Date.now() }; S.playlists.push(p); }
+      pl.songs.map(id).forEach((x) => { if (x && !p.songs.includes(x)) p.songs.push(x); });
+    });
+    Object.entries(d.songs || {}).forEach(([k, v]) => {
+      const x = id(k);
+      if (!x) return;
+      const st = (S.stats.songs[x] ||= { n: 0, last: 0 });
+      st.n = Math.max(st.n, v.n || 0); st.last = Math.max(st.last, v.last || 0);
+    });
+    const st = d.stats || {};
+    Object.entries(st.months || {}).forEach(([mk, m]) => {
+      const cur = S.stats.months[mk];
+      if (cur && cur.secs >= m.secs) return;
+      const songsMap = {};
+      Object.entries(m.songs || {}).forEach(([k, n]) => { const x = id(k); if (x) songsMap[x] = n; });
+      S.stats.months[mk] = { ...m, songs: songsMap };
+    });
+    if (st.hours) S.stats.hours = S.stats.hours.map((v, i) => Math.max(v, st.hours[i] || 0));
+    S.stats.total = Math.max(S.stats.total || 0, st.total || 0);
+    return true;
+  } catch (e) { console.error(e); return false; }
+}
+
+// --- baca file zip (tanpa ekstrak) ---
+async function unzipItems(file) {
+  const tailLen = Math.min(file.size, 65557);
+  const tail = new Uint8Array(await file.slice(file.size - tailLen).arrayBuffer());
+  let e = -1;
+  for (let i = tail.length - 22; i >= 0; i--) {
+    if (tail[i] === 0x50 && tail[i + 1] === 0x4b && tail[i + 2] === 5 && tail[i + 3] === 6) { e = i; break; }
+  }
+  if (e < 0) throw new Error('bukan zip');
+  const ev = new DataView(tail.buffer, e);
+  const count = ev.getUint16(10, true), cdSize = ev.getUint32(12, true), cdOff = ev.getUint32(16, true);
+  const cd = new Uint8Array(await file.slice(cdOff, cdOff + cdSize).arrayBuffer());
+  const cv = new DataView(cd.buffer);
+  const out = { mp3: [], json: [] };
+  let p = 0;
+  for (let k = 0; k < count && p + 46 <= cd.length; k++) {
+    if (cv.getUint32(p, true) !== 0x02014b50) break;
+    const method = cv.getUint16(p + 10, true), csize = cv.getUint32(p + 20, true), usize = cv.getUint32(p + 24, true);
+    const nlen = cv.getUint16(p + 28, true), xlen = cv.getUint16(p + 30, true), clen = cv.getUint16(p + 32, true), off = cv.getUint32(p + 42, true);
+    const name = new TextDecoder().decode(cd.subarray(p + 46, p + 46 + nlen));
+    p += 46 + nlen + xlen + clen;
+    const base = name.split('/').pop();
+    if (!base || name.includes('__MACOSX') || base.startsWith('.')) continue;
+    const isMp3 = /\.mp3$/i.test(base), isJson = /\.json$/i.test(base);
+    if ((!isMp3 && !isJson) || (method !== 0 && method !== 8)) continue;
+    const get = async () => {
+      const lh = new DataView(await file.slice(off, off + 30).arrayBuffer());
+      const start = off + 30 + lh.getUint16(26, true) + lh.getUint16(28, true);
+      let blob = file.slice(start, start + csize);
+      if (method === 8) blob = await new Response(blob.stream().pipeThrough(new DecompressionStream('deflate-raw'))).blob();
+      return new File([blob], base, { type: isMp3 ? 'audio/mpeg' : 'application/json' });
+    };
+    (isMp3 ? out.mp3 : out.json).push({ name: base, size: usize, get });
+  }
+  return out;
+}
+
+// --- tulis tag ID3 (judul, artis, cover, data MyMusic) ---
+function id3Frame(id, body) {
+  const f = new Uint8Array(10 + body.length);
+  for (let i = 0; i < 4; i++) f[i] = id.charCodeAt(i);
+  new DataView(f.buffer).setUint32(4, body.length);
+  f.set(body, 10);
+  return f;
+}
+function utf16(str, term) {
+  const a = new Uint8Array(2 + str.length * 2 + (term ? 2 : 0));
+  a[0] = 0xff; a[1] = 0xfe;
+  for (let i = 0; i < str.length; i++) { const c = str.charCodeAt(i); a[2 + i * 2] = c & 255; a[3 + i * 2] = c >> 8; }
+  return a;
+}
+function textFrame(id, str) {
+  const t = utf16(str, false), b = new Uint8Array(1 + t.length);
+  b[0] = 1; b.set(t, 1);
+  return id3Frame(id, b);
+}
+function txxxFrame(desc, value) {
+  const d = utf16(desc, true), v = utf16(value, false), b = new Uint8Array(1 + d.length + v.length);
+  b[0] = 1; b.set(d, 1); b.set(v, 1 + d.length);
+  return id3Frame('TXXX', b);
+}
+function apicFrame(img, mime) {
+  const m = new TextEncoder().encode(mime), b = new Uint8Array(m.length + 4 + img.length);
+  b.set(m, 1); b[m.length + 2] = 3; b.set(img, m.length + 4);
+  return id3Frame('APIC', b);
+}
+function buildTag(frames) {
+  const size = frames.reduce((a, f) => a + f.length, 0);
+  const t = new Uint8Array(10 + size);
+  t.set([0x49, 0x44, 0x33, 3, 0, 0, (size >> 21) & 127, (size >> 14) & 127, (size >> 7) & 127, size & 127]);
+  let p = 10;
+  frames.forEach((f) => { t.set(f, p); p += f.length; });
+  return t;
+}
+async function audioStart(file) {
+  const h = new Uint8Array(await file.slice(0, 10).arrayBuffer());
+  if (h[0] === 0x49 && h[1] === 0x44 && h[2] === 0x33) return 10 + syncsafe(h, 6) + (h[5] & 0x10 ? 10 : 0);
+  return 0;
+}
+
+// --- buat file zip ---
+const CRC_T = (() => {
+  const t = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; }
+  return t;
+})();
+function crc32(buf, crc = 0xffffffff) {
+  for (let i = 0; i < buf.length; i++) crc = CRC_T[(crc ^ buf[i]) & 255] ^ (crc >>> 8);
+  return crc;
+}
+function zipBuilder() {
+  const parts = [], central = [], enc = new TextEncoder(), d = new Date();
+  const time = (d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1);
+  const date = ((d.getFullYear() - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate();
+  let offset = 0, count = 0;
+  return {
+    get size() { return offset; },
+    get count() { return count; },
+    add(name, data, size, crc) {
+      const nb = enc.encode(name);
+      const h = new DataView(new ArrayBuffer(30));
+      h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint16(6, 0x0800, true);
+      h.setUint16(10, time, true); h.setUint16(12, date, true); h.setUint32(14, crc, true);
+      h.setUint32(18, size, true); h.setUint32(22, size, true); h.setUint16(26, nb.length, true);
+      parts.push(h.buffer, nb, ...data);
+      const c = new DataView(new ArrayBuffer(46));
+      c.setUint32(0, 0x02014b50, true); c.setUint16(4, 20, true); c.setUint16(6, 20, true); c.setUint16(8, 0x0800, true);
+      c.setUint16(12, time, true); c.setUint16(14, date, true); c.setUint32(16, crc, true);
+      c.setUint32(20, size, true); c.setUint32(24, size, true); c.setUint16(28, nb.length, true); c.setUint32(42, offset, true);
+      central.push(c.buffer, nb);
+      offset += 30 + nb.length + size;
+      count++;
+    },
+    finish() {
+      const cdSize = central.reduce((a, b) => a + b.byteLength, 0);
+      const e = new DataView(new ArrayBuffer(22));
+      e.setUint32(0, 0x06054b50, true); e.setUint16(8, count, true); e.setUint16(10, count, true);
+      e.setUint32(12, cdSize, true); e.setUint32(16, offset, true);
+      return new Blob([...parts, ...central, e.buffer], { type: 'application/zip' });
+    },
+  };
+}
+function backupData() {
+  const k = (id) => (songMap.has(id) ? songKey(songMap.get(id)) : null);
+  const months = {};
+  Object.entries(S.stats.months).forEach(([mk, m]) => {
+    months[mk] = { ...m, songs: Object.fromEntries(Object.entries(m.songs || {}).map(([id, n]) => [k(id), n]).filter(([x]) => x)) };
+  });
+  return {
+    app: 'MyMusic', v: 1, exportedAt: Date.now(),
+    favs: S.favs.map(k).filter(Boolean),
+    playlists: S.playlists.map((p) => ({ name: p.name, createdAt: p.createdAt, songs: p.songs.map(k).filter(Boolean) })),
+    songs: Object.fromEntries(Object.entries(S.stats.songs).map(([id, v]) => [k(id), v]).filter(([x]) => x)),
+    stats: { months, hours: S.stats.hours, total: S.stats.total },
+  };
+}
+function addJson(z) {
+  const b = new TextEncoder().encode(JSON.stringify(backupData()));
+  z.add('mymusic-data.json', [b], b.length, (crc32(b) ^ 0xffffffff) >>> 0);
+}
+function zipName(s, used) {
+  const clean = (x) => x.replace(/[\\/:*?"<>|]+/g, '').replace(/\s+/g, ' ').trim();
+  let base = clean(s.artist !== UNKNOWN ? `${s.artist} - ${s.title}` : s.title).slice(0, 110) || 'Lagu';
+  let name = `${base}.mp3`, n = 2;
+  while (used.has(name.toLowerCase())) name = `${base} (${n++}).mp3`;
+  used.add(name.toLowerCase());
+  return name;
+}
+
+async function exportAll() {
+  if (!songs.length) return toast('Belum ada lagu untuk diekspor');
+  const LIMIT = 1.5e9;
+  const list = sortedSongs(songs, 'title');
+  const plOf = {};
+  S.playlists.forEach((p) => p.songs.forEach((id, i) => (plOf[id] ||= []).push({ n: p.name, p: i })));
+  openSheet(`<div class="prog"><div class="prog-orb">${ICON.upload}</div><h3>Menyiapkan cadangan…</h3><p id="expName" class="muted sm"></p><div class="meter"><i id="expBar"></i></div><p id="expN" class="muted sm"></p></div>`, 'locked');
+  const zips = [];
+  let z = zipBuilder(), used = new Set(), total = 0;
+  for (let i = 0; i < list.length; i++) {
+    const s = list[i];
+    $('#expName') && ($('#expName').textContent = s.title);
+    $('#expN') && ($('#expN').textContent = `${i + 1} dari ${list.length}`);
+    $('#expBar') && ($('#expBar').style.width = `${(i / list.length) * 100}%`);
+    try {
+      const file = await DB.get('files', s.id);
+      if (!file) continue;
+      const meta = { v: 1, key: songKey(s), file: s.fileName, addedAt: s.addedAt };
+      if (isFav(s.id)) meta.fav = 1;
+      if (plays(s.id)) meta.n = plays(s.id);
+      if (lastPlayed(s.id)) meta.last = lastPlayed(s.id);
+      if (plOf[s.id]) meta.pl = plOf[s.id];
+      const frames = [textFrame('TIT2', s.title)];
+      if (s.artist !== UNKNOWN) frames.push(textFrame('TPE1', s.artist));
+      if (s.album) frames.push(textFrame('TALB', s.album));
+      if (s.hasCover) {
+        const cv = await DB.get('covers', s.id);
+        if (cv) frames.push(apicFrame(new Uint8Array(await cv.arrayBuffer()), cv.type || 'image/jpeg'));
+      }
+      frames.push(txxxFrame('MYMUSIC', JSON.stringify(meta)));
+      const tag = buildTag(frames);
+      const audio = file.slice(await audioStart(file));
+      let crc = crc32(tag);
+      crc = (crc32(new Uint8Array(await audio.arrayBuffer()), crc) ^ 0xffffffff) >>> 0;
+      const size = tag.length + audio.size;
+      if (z.count && z.size + size > LIMIT) { addJson(z); zips.push(z.finish()); z = zipBuilder(); used = new Set(); }
+      z.add(zipName(s, used), [tag, audio], size, crc);
+      total += size;
+    } catch (e) { console.error(e); }
+  }
+  addJson(z);
+  zips.push(z.finish());
+  const d = new Date(), stamp = `${d.getDate()}-${BULAN[d.getMonth()].slice(0, 3)}-${d.getFullYear()}`;
+  EXP = zips.map((blob, i) => ({ blob, name: zips.length > 1 ? `MyMusic-backup-${stamp}-bagian-${i + 1}.zip` : `MyMusic-backup-${stamp}.zip` }));
+  openSheet(`<div class="prog"><div class="prog-orb">${ICON.check}</div><h3>Cadangan siap</h3>
+      <p class="muted sm">${list.length} lagu · ${fmtSize(total)}${EXP.length > 1 ? ` · ${EXP.length} bagian` : ''}</p></div>
+    <div class="exp-list">${EXP.map((x, i) => `<div class="exp-row"><div class="exp-t"><b>${x.name}</b><span>${fmtSize(x.blob.size)}</span></div>
+      <button class="btn primary sm" data-act="exp-share" data-i="${i}">${ICON.share}<span>Bagikan</span></button>
+      <button class="btn ghost sm icon-only" data-act="exp-dl" data-i="${i}" aria-label="Unduh">${ICON.download}</button></div>`).join('')}</div>
+    <p class="muted xs center">Pilih <b>AirDrop</b> untuk kirim ke HP lain, atau <b>Simpan ke File</b> sebagai cadangan.${EXP.length > 1 ? ' Impor semua bagian di HP tujuan.' : ''}</p>`);
+}
+function downloadPart(i) {
+  const x = EXP[i];
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(x.blob);
+  a.download = x.name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 120000);
+}
+async function sharePart(i) {
+  const x = EXP[i];
+  const f = new File([x.blob], x.name, { type: 'application/zip' });
+  if (navigator.canShare?.({ files: [f] })) {
+    try { await navigator.share({ files: [f], title: x.name }); } catch (e) { if (e.name !== 'AbortError') downloadPart(i); }
+  } else downloadPart(i);
+}
+document.addEventListener('click', (e) => {
+  const el = e.target.closest('[data-act]');
+  if (!el) return;
+  const a = el.dataset.act;
+  if (a === 'export') exportAll();
+  else if (a === 'import') $('#fileInput').click();
+  else if (a === 'exp-share') sharePart(+el.dataset.i);
+  else if (a === 'exp-dl') downloadPart(+el.dataset.i);
+});

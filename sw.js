@@ -1,7 +1,7 @@
 /* MyMusic service worker — tampilan aplikasi disimpan supaya cepat dibuka.
    Lagu tidak lewat sini (lagu ada di IndexedDB).
    Naikkan angka versi setiap kali ada perubahan kode. */
-const CACHE = 'mymusic-v2';
+const CACHE = 'mymusic-v3';
 const FILES = ['./', 'index.html', 'style.css', 'app.js', 'tema/pulse.css', 'tema/pulse.js', 'tema/orbit.css', 'tema/orbit.js', 'tema/grid.css', 'tema/grid.js', 'manifest.json', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', (e) => {

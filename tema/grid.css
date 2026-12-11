@@ -222,3 +222,7 @@ html[data-theme="grid"].is-playing .gr-spec i { opacity: .85; animation: grSpec 
 
 /* tombol tukar judul ↔ artis */
 [data-theme="grid"] .swap-btn { border-radius: 0; clip-path: var(--cut-sm); font-family: var(--font-mono); text-transform: uppercase; letter-spacing: .8px; font-size: 11.5px; }
+
+/* ekspor & impor */
+[data-theme="grid"] .exp-row { border-radius: 0; clip-path: var(--cut-sm); }
+[data-theme="grid"] .exp-t b { font-family: var(--font-mono); font-size: 11.5px; }
