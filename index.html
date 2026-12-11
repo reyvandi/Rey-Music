@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="pulse">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <meta name="theme-color" content="#050608">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="MyMusic">
+  <title>MyMusic</title>
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Sora:wght@400;500;600;700;800&family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="tema/pulse.css">
+  <link rel="stylesheet" href="tema/orbit.css">
+  <link rel="stylesheet" href="tema/grid.css">
+</head>
+<body>
+  <div class="ambient" aria-hidden="true"><i></i><i></i><i></i></div>
+
+  <div class="app">
+    <header class="top" id="top"></header>
+    <main id="view"></main>
+  </div>
+
+  <div class="mini" id="mini" hidden></div>
+
+  <nav class="nav" id="nav">
+    <a href="#beranda" data-tab="beranda"><svg viewBox="0 0 24 24"><path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10v9.5h13V10"/></svg><span>Beranda</span></a>
+    <a href="#pustaka" data-tab="pustaka"><svg viewBox="0 0 24 24"><path d="M9 18V5.5l11-2.5v12.5"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="15.5" r="3"/></svg><span>Pustaka</span></a>
+    <a href="#playlist" data-tab="playlist"><svg viewBox="0 0 24 24"><path d="M4 6h12M4 11.5h12M4 17h7"/><path d="M18 14v7m-3.5-3.5h7"/></svg><span>Playlist</span></a>
+    <a href="#menu" data-tab="menu"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.5 5.5l1.7 1.7M16.8 16.8l1.7 1.7M5.5 18.5l1.7-1.7M16.8 7.2l1.7-1.7"/></svg><span>Menu</span></a>
+    <i class="nav-blob" aria-hidden="true"></i>
+  </nav>
+
+  <section class="player" id="player" aria-hidden="true"></section>
+  <div class="sheet-wrap" id="sheet" hidden></div>
+  <div class="toast" id="toast"></div>
+
+  <input type="file" id="fileInput" accept="audio/mpeg,.mp3" multiple hidden>
+  <input type="file" id="coverInput" accept="image/*" hidden>
+  <audio id="audio" preload="auto" playsinline></audio>
+
+  <script src="app.js" defer></script>
+  <script src="tema/pulse.js" defer></script>
+  <script src="tema/orbit.js" defer></script>
+  <script src="tema/grid.js" defer></script>
+</body>
+</html>
